@@ -1,0 +1,7 @@
+Krikbuzz Live — player portrait assets
+
+These portraits are AI-generated 3D-style illustrations intended to represent the named players in a simulated cricket project. They are not official player photographs, verified likenesses, or endorsements by players, teams, or cricket organizations. Names and IDs are based on the project's demo squad data, not a claim about current real-world squads.
+
+Suggested app disclosure: "Player portraits are AI-generated illustrations. Matches and statistics are simulated."
+
+Installation: extract the players folder into frontend/public/images/ so that the files are served as /images/players/IND01.png, etc. No backend change is required for the existing player-ID asset loader. See PLAYER_MAPPING.csv for all 30 IDs.

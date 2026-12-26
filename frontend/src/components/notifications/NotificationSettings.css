@@ -1,0 +1,206 @@
+.notification-preferences-panel {
+    margin-bottom: 24px;
+    padding: 24px;
+    background: #111e30;
+    border: 1px solid #29394e;
+    border-radius: 14px;
+}
+
+.preferences-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 15px;
+    margin-bottom: 22px;
+}
+
+.preferences-header h3 {
+    margin: 0 0 6px;
+    color: #e5edf7;
+    font-size: 20px;
+}
+
+.preferences-header p {
+    margin: 0;
+    color: #94a3b8;
+    font-size: 13px;
+}
+
+.browser-push-card {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    padding: 18px;
+    background: #19283c;
+    border: 1px solid #29394e;
+    border-radius: 12px;
+}
+
+.browser-push-icon {
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    background: #203b5d;
+    color: #8eb7ef;
+}
+
+.browser-push-description {
+    flex: 1;
+}
+
+.browser-push-description strong {
+    color: #e5edf7;
+    font-size: 14px;
+}
+
+.browser-push-description p {
+    margin: 5px 0 8px;
+    color: #94a3b8;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.push-status {
+    color: #94a3b8;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.push-status.enabled {
+    color: #8eb79c;
+}
+
+.preference-section-title {
+    margin-top: 24px;
+    margin-bottom: 8px;
+    color: #94a3b8;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+}
+
+.notification-preference-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 17px 0;
+    border-bottom: 1px solid #29394e;
+    cursor: pointer;
+}
+
+.preference-icon {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 42px;
+    height: 42px;
+    border-radius: 10px;
+    background: #19283c;
+    color: #a6bfdf;
+}
+
+.preference-description {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.preference-description strong {
+    color: #e5edf7;
+    font-size: 14px;
+}
+
+.preference-description small {
+    color: #94a3b8;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.preference-switch {
+    appearance: none;
+    position: relative;
+    flex-shrink: 0;
+    width: 44px;
+    height: 25px;
+    border: 1px solid #40516a;
+    border-radius: 20px;
+    background: #29394e;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.preference-switch::before {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    background: #d7e0ed;
+    transition: transform 0.2s;
+}
+
+.preference-switch:checked {
+    background: #3975c6;
+    border-color: #3975c6;
+}
+
+.preference-switch:checked::before {
+    transform: translateX(19px);
+}
+
+.preference-switch:focus-visible {
+    outline: 2px solid #8eb7ef;
+    outline-offset: 4px;
+}
+
+.preference-switch:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.preference-warning,
+.preference-error,
+.preference-success {
+    margin-top: 16px;
+    padding: 12px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.preference-warning {
+    background: #302b22;
+    color: #d4ad46;
+}
+
+.preference-error {
+    background: #38242e;
+    color: #e18b91;
+}
+
+.preference-success {
+    background: #20332d;
+    color: #8eb79c;
+}
+
+@media (max-width: 600px) {
+    .notification-preferences-panel {
+        padding: 16px;
+    }
+
+    .browser-push-card {
+        flex-wrap: wrap;
+    }
+
+    .browser-push-card button {
+        width: 100%;
+        justify-content: center;
+    }
+}

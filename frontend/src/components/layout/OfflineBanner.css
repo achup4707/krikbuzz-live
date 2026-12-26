@@ -1,0 +1,93 @@
+.offline-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 13px;
+    padding: 15px 18px;
+    margin-bottom: 16px;
+    border: 1px solid #806b38;
+    border-radius: 9px;
+    background: #30291d;
+    color: #e5c778;
+}
+
+.offline-banner > svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+}
+
+.offline-banner-content {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.offline-banner-content strong {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.offline-banner-content p {
+    margin: 0;
+    color: #c8b992;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.offline-timestamp {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 3px;
+    color: #b8aa85;
+    font-size: 11px;
+}
+
+@media (max-width: 550px) {
+    .offline-banner {
+        padding: 12px;
+        gap: 9px;
+    }
+
+    .offline-banner-content p {
+        font-size: 11px;
+    }
+}
+.offline-match-selector {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 18px;
+    margin-bottom: 16px;
+}
+
+.offline-match-selector h3 {
+    margin: 0;
+    font-size: 16px;
+    color: var(--text);
+}
+
+.offline-match-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.saved-match-active {
+    background: #203b5d;
+    border-color: #426b9f;
+    color: #b5d1f5;
+}
+
+.offline-match-selector > button {
+    align-self: flex-start;
+}
+
+@media (max-width: 550px) {
+    .offline-match-options {
+        flex-direction: column;
+    }
+
+    .offline-match-options button {
+        width: 100%;
+    }
+}

@@ -1,0 +1,43 @@
+# IntelliJ IDEA
+.idea/
+*.iml
+.run/
+
+# Java and Maven
+target/
+*.class
+*.jar
+!**/.mvn/wrapper/maven-wrapper.jar
+
+# Node.js and frontend
+node_modules/
+dist/
+.vite/
+coverage/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+application-local.properties
+application-secret.properties
+
+# Database backups
+*.backup
+*.dump
+*.sql.gz
+
+# Logs
+*.log
+logs/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Temporary WebSocket testing workspace
+/websocket-test/
