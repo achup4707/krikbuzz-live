@@ -1,0 +1,13 @@
+target/
+.git/
+.idea/
+.run/
+*.iml
+.env
+.env.*
+*.log
+*.backup
+*.pem
+*.key
+application-local.properties
+application-secret.properties
