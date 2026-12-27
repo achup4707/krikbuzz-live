@@ -9,8 +9,6 @@ import * as api from "../services/api";
 import { connectWebSocket } from "../services/websocket";
 import useNotifications from "./useNotifications";
 
-const SERIES_ID = "ind-aus-t20-2026";
-
 function mergeItems(previous = [], incoming = [], key = "id") {
     const map = new Map(
         previous.map(item => [item[key], item])
@@ -45,19 +43,8 @@ function initialMatchData() {
     };
 }
 
-export default function useDashboardData(matchId, token) {
-
-    const notificationData = useNotifications();
-
-    const { addNotification } = notificationData;
-
-    const [matchState, setMatchState] = useState({
-        matchId,
-        token,
-        data: initialMatchData()
-    });
-
-    const [seriesData, setSeriesData] = useState({
+function initialSeriesData() {
+    return {
         series: null,
         fixtures: [],
         squads: [],
@@ -66,7 +53,27 @@ export default function useDashboardData(matchId, token) {
         bowlingStats: [],
         seriesAnalysis: null,
         leaderboard: []
+    };
+}
+
+export default function useDashboardData(
+    matchId,
+    token,
+    SERIES_ID = "ind-aus-t20-2026"
+) {
+
+    const notificationData = useNotifications();
+    const { addNotification } = notificationData;
+
+    const [matchState, setMatchState] = useState({
+        matchId,
+        token,
+        data: initialMatchData()
     });
+
+    const [seriesData, setSeriesData] = useState(
+        initialSeriesData
+    );
 
     const [fanState, setFanState] = useState({
         token,
@@ -83,6 +90,20 @@ export default function useDashboardData(matchId, token) {
     const matchBusy = useRef(null);
     const seriesBusy = useRef(null);
     const fanBusy = useRef(null);
+
+    // Reset statistics when the series changes
+
+    useEffect(() => {
+        setSeriesData(previous => ({
+            ...previous,
+            series: null,
+            fixtures: [],
+            standings: [],
+            battingStats: [],
+            bowlingStats: [],
+            seriesAnalysis: null
+        }));
+    }, [SERIES_ID]);
 
     // Update match state
 
@@ -102,6 +123,8 @@ export default function useDashboardData(matchId, token) {
     // Refresh match data
 
     const refreshMatch = useCallback(async () => {
+
+        if (!matchId) return;
 
         const current = generation.current;
 
@@ -208,6 +231,7 @@ export default function useDashboardData(matchId, token) {
                 : null);
 
         } finally {
+
             if (matchBusy.current === current) {
                 matchBusy.current = null;
             }
@@ -219,9 +243,11 @@ export default function useDashboardData(matchId, token) {
 
     }, [matchId, token, updateMatch]);
 
-    // Refresh series data
+    // Refresh current series data
 
     const refreshSeries = useCallback(async () => {
+
+        if (!SERIES_ID) return;
 
         const current = generation.current;
 
@@ -263,12 +289,13 @@ export default function useDashboardData(matchId, token) {
             }));
 
         } finally {
+
             if (seriesBusy.current === current) {
                 seriesBusy.current = null;
             }
         }
 
-    }, []);
+    }, [SERIES_ID]);
 
     // Refresh predictions and badges
 
@@ -283,6 +310,7 @@ export default function useDashboardData(matchId, token) {
         fanBusy.current = current;
 
         try {
+
             const [predictions, badges] =
                 await Promise.allSettled([
                     api.getMyPredictions(token),
@@ -306,6 +334,7 @@ export default function useDashboardData(matchId, token) {
             }));
 
         } finally {
+
             if (fanBusy.current === current) {
                 fanBusy.current = null;
             }
@@ -527,6 +556,11 @@ export default function useDashboardData(matchId, token) {
 
                 if (!active()) return;
 
+                if (
+                    analysis.seriesId &&
+                    analysis.seriesId !== SERIES_ID
+                ) return;
+
                 setSeriesData(previous => ({
                     ...previous,
                     seriesAnalysis: analysis
@@ -535,7 +569,7 @@ export default function useDashboardData(matchId, token) {
                 refreshSeries();
             },
 
-            // NEW: Live match notifications
+            // Live match notifications
 
             onNotification: notification => {
 
@@ -555,7 +589,7 @@ export default function useDashboardData(matchId, token) {
         const seriesTimer = setInterval(refreshSeries, 10000);
         const fanTimer = setInterval(refreshFan, 5000);
 
-        // Cleanup
+        // Cleanup old WebSocket connection and timers
 
         return () => {
 
@@ -571,6 +605,7 @@ export default function useDashboardData(matchId, token) {
     }, [
         matchId,
         token,
+        SERIES_ID,
         refreshAll,
         refreshMatch,
         refreshSeries,
@@ -606,7 +641,7 @@ export default function useDashboardData(matchId, token) {
         refreshFan,
         addChatMessage,
 
-        // NEW: Notification data and controls
+        // Notification data and controls
 
         ...notificationData
     };

@@ -1,98 +1,90 @@
 package com.krikbuzz.backend.service;
 
 import com.krikbuzz.backend.dto.LeaderboardEntry;
-import com.krikbuzz.backend.entity.Prediction;
 import com.krikbuzz.backend.entity.User;
-import com.krikbuzz.backend.repository.PredictionRepository;
+import com.krikbuzz.backend.entity.UserPredictionStats;
 import com.krikbuzz.backend.repository.UserRepository;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 
 @Service
 public class LeaderboardService {
 
-    private final PredictionRepository predictionRepository;
     private final UserRepository userRepository;
+    private final CumulativePredictionService cumulativePredictionService;
 
     public LeaderboardService(
-            PredictionRepository predictionRepository,
-            UserRepository userRepository) {
+            UserRepository userRepository,
+            CumulativePredictionService cumulativePredictionService) {
 
-        this.predictionRepository = predictionRepository;
         this.userRepository = userRepository;
+        this.cumulativePredictionService = cumulativePredictionService;
     }
 
+    @Transactional(
+            readOnly = true,
+            isolation = Isolation.REPEATABLE_READ
+    )
     public List<LeaderboardEntry> getLeaderboard() {
-
-        List<Prediction> predictions =
-                predictionRepository.findByStatusIn(
-                        List.of("CORRECT", "INCORRECT"));
-
-        Map<Long, long[]> stats = new HashMap<>();
-
-        // Calculate statistics for each user
-        for (Prediction prediction : predictions) {
-
-            Long userId = prediction.getUserId();
-
-            stats.putIfAbsent(userId, new long[3]);
-
-            long[] userStats = stats.get(userId);
-
-            userStats[0]++;
-
-            if ("CORRECT".equals(prediction.getStatus())) {
-                userStats[1]++;
-            }
-
-            userStats[2] += prediction.getPoints();
-        }
 
         List<LeaderboardEntry> leaderboard = new ArrayList<>();
 
-        // Create leaderboard entries
-        for (Long userId : stats.keySet()) {
+        List<User> users = userRepository.findAll();
 
-            User user = userRepository.findById(userId)
-                    .orElse(null);
+        // Calculate lifetime statistics for each user
 
-            if (user == null) {
+        for (User user : users) {
+
+            UserPredictionStats stats =
+                    cumulativePredictionService.getUserStatistics(
+                            user.getId()
+                    );
+
+            // Skip users without resolved predictions
+
+            if (stats.getResolvedPredictions() == 0) {
                 continue;
             }
 
-            long[] userStats = stats.get(userId);
-
             double accuracy =
-                    (userStats[1] * 100.0) / userStats[0];
+                    cumulativePredictionService.calculateAccuracy(
+                            stats
+                    );
 
             accuracy = Math.round(accuracy * 100.0) / 100.0;
 
             leaderboard.add(new LeaderboardEntry(
                     0,
-                    userId,
+                    user.getId(),
                     user.getUsername(),
-                    userStats[0],
-                    userStats[1],
-                    userStats[2],
+                    stats.getResolvedPredictions(),
+                    stats.getCorrectPredictions(),
+                    stats.getTotalPoints(),
                     accuracy
             ));
         }
 
-        // Sort by highest points first
+        // Sort users by lifetime points
+
         leaderboard.sort(
                 Comparator.comparingLong(
-                                LeaderboardEntry::totalPoints)
+                                LeaderboardEntry::totalPoints
+                        )
                         .reversed()
-                        .thenComparing(
-                                LeaderboardEntry::userId)
+                        .thenComparing(LeaderboardEntry::userId)
         );
+
+        // Assign leaderboard ranks
 
         List<LeaderboardEntry> rankedLeaderboard =
                 new ArrayList<>();
 
-        // Assign ranks
         for (int i = 0; i < leaderboard.size(); i++) {
 
             LeaderboardEntry entry = leaderboard.get(i);

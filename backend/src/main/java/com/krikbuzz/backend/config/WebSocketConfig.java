@@ -16,6 +16,7 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
 
 import java.util.Arrays;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 @Configuration
 @EnableWebSocketMessageBroker
@@ -40,19 +41,29 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private static final String ALLOWED_SERIES_ID =
             "ind-aus-t20-2026";
 
-    // Configure message broker
+    private static final String UUID_PATTERN =
+            "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-"
+                    + "[0-9a-f]{4}-[0-9a-f]{12}";
 
+    private static final Pattern DYNAMIC_MATCH_ID =
+            Pattern.compile("demo-" + UUID_PATTERN + "-[1-5]");
+
+    private static final Pattern DYNAMIC_SERIES_ID =
+            Pattern.compile("ind-aus-" + UUID_PATTERN);
+
+    // Configure message broker
     @Override
-    public void configureMessageBroker(MessageBrokerRegistry registry) {
+    public void configureMessageBroker(
+            MessageBrokerRegistry registry) {
 
         registry.enableSimpleBroker("/topic");
         registry.setApplicationDestinationPrefixes("/app");
     }
 
     // Register WebSocket endpoint
-
     @Override
-    public void registerStompEndpoints(StompEndpointRegistry registry) {
+    public void registerStompEndpoints(
+            StompEndpointRegistry registry) {
 
         String[] origins = Arrays.stream(allowedOrigins.split(","))
                 .map(String::trim)
@@ -64,7 +75,6 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     }
 
     // WebSocket security
-
     @Override
     public void configureClientInboundChannel(
             ChannelRegistration registration) {
@@ -89,20 +99,20 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 StompCommand command = accessor.getCommand();
 
                 // Prevent clients from publishing fake events
-
                 if (StompCommand.SEND.equals(command)) {
+
                     throw new IllegalArgumentException(
                             "Client publishing is not allowed."
                     );
                 }
 
                 // Validate subscription requests
-
                 if (StompCommand.SUBSCRIBE.equals(command)) {
 
                     String destination = accessor.getDestination();
 
                     if (!isAllowedDestination(destination)) {
+
                         throw new IllegalArgumentException(
                                 "Subscription destination is not allowed."
                         );
@@ -115,7 +125,6 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     }
 
     // Validate subscription destination
-
     private boolean isAllowedDestination(String destination) {
 
         if (destination == null) {
@@ -136,15 +145,17 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         String resourceId = parts[3];
 
         // Match-specific topics
-
         if (ALLOWED_MATCH_TOPICS.contains(topicType)) {
-            return ALLOWED_MATCH_IDS.contains(resourceId);
+
+            return ALLOWED_MATCH_IDS.contains(resourceId)
+                    || DYNAMIC_MATCH_ID.matcher(resourceId).matches();
         }
 
         // Series-specific topics
-
         if (ALLOWED_SERIES_TOPICS.contains(topicType)) {
-            return ALLOWED_SERIES_ID.equals(resourceId);
+
+            return ALLOWED_SERIES_ID.equals(resourceId)
+                    || DYNAMIC_SERIES_ID.matcher(resourceId).matches();
         }
 
         return false;

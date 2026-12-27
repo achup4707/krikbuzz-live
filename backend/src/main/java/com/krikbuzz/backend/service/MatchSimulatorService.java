@@ -1,4 +1,3 @@
-
 package com.krikbuzz.backend.service;
 
 import com.krikbuzz.backend.dto.MatchUpdate;
@@ -32,9 +31,7 @@ import java.util.List;
 public class MatchSimulatorService {
 
     private static final Logger log =
-            LoggerFactory.getLogger(
-                    MatchSimulatorService.class
-            );
+            LoggerFactory.getLogger(MatchSimulatorService.class);
 
     private final MatchRepository matchRepository;
     private final InningsRepository inningsRepository;
@@ -45,10 +42,10 @@ public class MatchSimulatorService {
     private final BallCommentaryService ballCommentaryService;
     private final MatchLifecycleService matchLifecycleService;
     private final PredictionService predictionService;
-
     private final SeriesManagementService seriesManagementService;
-
     private final WinProbabilityService winProbabilityService;
+
+    private final VisitorActivityService visitorActivityService;
 
     private final ApplicationEventPublisher eventPublisher;
     private final TransactionTemplate transactionTemplate;
@@ -65,8 +62,8 @@ public class MatchSimulatorService {
             SeriesManagementService seriesManagementService,
             WinProbabilityService winProbabilityService,
             ApplicationEventPublisher eventPublisher,
-            PlatformTransactionManager transactionManager
-    ) {
+            PlatformTransactionManager transactionManager,
+            VisitorActivityService visitorActivityService) {
 
         this.matchRepository = matchRepository;
         this.inningsRepository = inningsRepository;
@@ -77,10 +74,10 @@ public class MatchSimulatorService {
         this.ballCommentaryService = ballCommentaryService;
         this.matchLifecycleService = matchLifecycleService;
         this.predictionService = predictionService;
-
         this.seriesManagementService = seriesManagementService;
-
         this.winProbabilityService = winProbabilityService;
+
+        this.visitorActivityService = visitorActivityService;
 
         this.eventPublisher = eventPublisher;
 
@@ -98,12 +95,16 @@ public class MatchSimulatorService {
     )
     public void simulateBall() {
 
-        List<String> liveMatchIds =
-                matchRepository
-                        .findByStatus(CricketRules.LIVE)
-                        .stream()
-                        .map(Match::getId)
-                        .toList();
+        // Pause simulation when no visitors are active
+        if (!visitorActivityService.hasActiveVisitors()) {
+            return;
+        }
+
+        List<String> liveMatchIds = matchRepository
+                .findByStatus(CricketRules.LIVE)
+                .stream()
+                .map(Match::getId)
+                .toList();
 
         for (String matchId : liveMatchIds) {
 
@@ -129,19 +130,14 @@ public class MatchSimulatorService {
     // SIMULATE ONE DELIVERY
     // ==========================================
 
-    private void simulateMatchDelivery(
-            String matchId
-    ) {
+    private void simulateMatchDelivery(String matchId) {
 
         Match match = matchRepository
                 .findByIdForUpdate(matchId)
                 .orElse(null);
 
-        if (match == null
-                || !CricketRules.LIVE.equals(
-                match.getStatus()
-        )) {
-
+        if (match == null ||
+                !CricketRules.LIVE.equals(match.getStatus())) {
             return;
         }
 
@@ -156,21 +152,14 @@ public class MatchSimulatorService {
                         )
                 );
 
-        if (!CricketRules.LIVE.equals(
-                innings.getStatus()
-        )) {
-
+        if (!CricketRules.LIVE.equals(innings.getStatus())) {
             return;
         }
 
         // Safety check
-        if (matchLifecycleService
-                .isInningsFinished(innings)) {
+        if (matchLifecycleService.isInningsFinished(innings)) {
 
-            matchLifecycleService.finishInnings(
-                    match,
-                    innings
-            );
+            matchLifecycleService.finishInnings(match, innings);
 
             updateSeriesIfPresent(match);
 
@@ -178,47 +167,32 @@ public class MatchSimulatorService {
         }
 
         // Generate delivery outcome
-        int outcome =
-                deliveryOutcomeService
-                        .generateOutcome(innings);
+        int outcome = deliveryOutcomeService
+                .generateOutcome(innings);
 
-        boolean wicket =
-                outcome == CricketRules.WICKET;
+        boolean wicket = outcome == CricketRules.WICKET;
 
         int runs = wicket ? 0 : outcome;
 
-        int deliveryNumber =
-                match.getTotalDeliveries() + 1;
+        int deliveryNumber = match.getTotalDeliveries() + 1;
 
-        int inningsBallNumber =
-                innings.getBalls() + 1;
+        int inningsBallNumber = innings.getBalls() + 1;
 
         // Create delivery record
         BallEvent ballEvent = new BallEvent();
 
         ballEvent.setMatchId(matchId);
         ballEvent.setInnings(innings);
-
         ballEvent.setBallNumber(deliveryNumber);
-
-        ballEvent.setInningsNumber(
-                innings.getInningsNumber()
-        );
-
-        ballEvent.setInningsBallNumber(
-                inningsBallNumber
-        );
+        ballEvent.setInningsNumber(innings.getInningsNumber());
+        ballEvent.setInningsBallNumber(inningsBallNumber);
 
         ballEvent.setRuns(runs);
         ballEvent.setWicket(wicket);
-
-        ballEvent.setTarget(
-                innings.getTarget()
-        );
+        ballEvent.setTarget(innings.getTarget());
 
         ballEvent.setTimestamp(
-                Instant.now()
-                        .truncatedTo(ChronoUnit.MICROS)
+                Instant.now().truncatedTo(ChronoUnit.MICROS)
         );
 
         // Update individual player statistics
@@ -227,30 +201,21 @@ public class MatchSimulatorService {
                 ballEvent
         );
 
-        ballEvent.setTotalRuns(
-                innings.getRuns()
-        );
-
-        ballEvent.setTotalWickets(
-                innings.getWickets()
-        );
+        ballEvent.setTotalRuns(innings.getRuns());
+        ballEvent.setTotalWickets(innings.getWickets());
 
         // Generate normal commentary
         ballEvent.setCommentary(
-                ballCommentaryService
-                        .generateCommentary(ballEvent)
+                ballCommentaryService.generateCommentary(ballEvent)
         );
 
         // Update match score
-        match.setTotalDeliveries(
-                deliveryNumber
-        );
+        match.setTotalDeliveries(deliveryNumber);
 
-        matchLifecycleService
-                .synchronizeMatchScore(
-                        match,
-                        innings
-                );
+        matchLifecycleService.synchronizeMatchScore(
+                match,
+                innings
+        );
 
         inningsRepository.save(innings);
         ballEventRepository.save(ballEvent);
@@ -265,8 +230,7 @@ public class MatchSimulatorService {
 
         // Check whether innings has finished
         boolean inningsCompleted =
-                matchLifecycleService
-                        .isInningsFinished(innings);
+                matchLifecycleService.isInningsFinished(innings);
 
         if (inningsCompleted) {
 
@@ -277,13 +241,11 @@ public class MatchSimulatorService {
         }
 
         boolean matchCompleted =
-                CricketRules.COMPLETED.equals(
-                        match.getStatus()
-                );
+                CricketRules.COMPLETED.equals(match.getStatus());
 
-        // ======================================
-        // PHASE 7: CALCULATE WIN PROBABILITY
-        // ======================================
+        // ==========================================
+        // CALCULATE WIN PROBABILITY
+        // ==========================================
 
         WinProbabilityService.WinProbability probability =
                 winProbabilityService.calculate(match);
@@ -296,9 +258,7 @@ public class MatchSimulatorService {
                 probability.team2WinProbability()
         );
 
-        // Persist probabilities with delivery record
         ballEventRepository.save(ballEvent);
-
         matchRepository.save(match);
 
         // Update series after match completion
@@ -358,8 +318,7 @@ public class MatchSimulatorService {
             BallEvent ballEvent,
             int outcome,
             boolean inningsCompleted,
-            boolean matchCompleted
-    ) {
+            boolean matchCompleted) {
 
         Player striker = activeInnings == null
                 ? null
@@ -427,15 +386,12 @@ public class MatchSimulatorService {
                 ballEvent.getInningsBallNumber(),
                 ballEvent.getOverNumber(),
 
-                deliveryInnings
-                        .getBattingTeam()
-                        .getName(),
+                deliveryInnings.getBattingTeam().getName(),
 
                 ballEvent.getTotalRuns(),
                 ballEvent.getTotalWickets(),
 
-                deliveryOutcomeService
-                        .getOutcomeName(outcome),
+                deliveryOutcomeService.getOutcomeName(outcome),
 
                 match.getWinner(),
                 match.getResult(),
@@ -450,9 +406,7 @@ public class MatchSimulatorService {
     // SERIES STATUS UPDATE
     // ==========================================
 
-    private void updateSeriesIfPresent(
-            Match match
-    ) {
+    private void updateSeriesIfPresent(Match match) {
 
         if (match.getSeries() != null) {
 
@@ -466,32 +420,26 @@ public class MatchSimulatorService {
     // NOTIFICATION EVENTS
     // ==========================================
 
-    private void publishNotificationEvents(
-            MatchUpdate update
-    ) {
+    private void publishNotificationEvents(MatchUpdate update) {
 
         if (update.wicket()) {
 
             eventPublisher.publishEvent(
-                    MatchNotificationEvent
-                            .fromWicket(update)
+                    MatchNotificationEvent.fromWicket(update)
             );
         }
 
-        if (update.ballRuns() == 6
-                && !update.wicket()) {
+        if (update.ballRuns() == 6 && !update.wicket()) {
 
             eventPublisher.publishEvent(
-                    MatchNotificationEvent
-                            .fromSix(update)
+                    MatchNotificationEvent.fromSix(update)
             );
         }
 
         if (update.matchCompleted()) {
 
             eventPublisher.publishEvent(
-                    MatchNotificationEvent
-                            .fromMatchResult(update)
+                    MatchNotificationEvent.fromMatchResult(update)
             );
         }
     }

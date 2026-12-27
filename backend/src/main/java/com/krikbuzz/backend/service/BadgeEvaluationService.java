@@ -1,30 +1,24 @@
-
 package com.krikbuzz.backend.service;
 
 import com.krikbuzz.backend.entity.Badge;
 import com.krikbuzz.backend.entity.UserBadge;
 import com.krikbuzz.backend.entity.User;
-import com.krikbuzz.backend.entity.Prediction;
-import com.krikbuzz.backend.entity.Match;
+import com.krikbuzz.backend.entity.UserPredictionStats;
 
 import com.krikbuzz.backend.repository.BadgeRepository;
 import com.krikbuzz.backend.repository.UserBadgeRepository;
 import com.krikbuzz.backend.repository.UserRepository;
-import com.krikbuzz.backend.repository.PredictionRepository;
-import com.krikbuzz.backend.repository.MatchRepository;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 @Service
 public class BadgeEvaluationService {
@@ -37,29 +31,23 @@ public class BadgeEvaluationService {
     private final BadgeRepository badgeRepository;
     private final UserBadgeRepository userBadgeRepository;
     private final UserRepository userRepository;
-    private final PredictionRepository predictionRepository;
-    private final MatchRepository matchRepository;
+    private final CumulativePredictionService cumulativePredictionService;
 
     public BadgeEvaluationService(
             BadgeRepository badgeRepository,
             UserBadgeRepository userBadgeRepository,
             UserRepository userRepository,
-            PredictionRepository predictionRepository,
-            MatchRepository matchRepository
-    ) {
+            CumulativePredictionService cumulativePredictionService) {
 
         this.badgeRepository = badgeRepository;
         this.userBadgeRepository = userBadgeRepository;
         this.userRepository = userRepository;
-        this.predictionRepository = predictionRepository;
-        this.matchRepository = matchRepository;
+        this.cumulativePredictionService = cumulativePredictionService;
     }
 
-    // ==========================================
-    // EVALUATE ALL BADGES FOR A USER
-    // ==========================================
+    // Evaluate all achievements using lifetime statistics
 
-    @Transactional
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
     public List<String> evaluateBadges(Long userId) {
 
         User user = userRepository.findById(userId)
@@ -69,86 +57,29 @@ public class BadgeEvaluationService {
                         )
                 );
 
-        List<Prediction> predictions =
-                predictionRepository
-                        .findByUserIdOrderByCreatedAtDesc(
-                                userId
-                        );
+        UserPredictionStats stats =
+                cumulativePredictionService.getUserStatistics(
+                        userId
+                );
 
         List<String> unlockedBadges = new ArrayList<>();
 
-        if (predictions.isEmpty()) {
+        if (stats.getTotalPredictions() == 0) {
             return unlockedBadges;
         }
 
-        // Calculate prediction statistics
-
-        int totalPredictions = predictions.size();
-
-        long resolvedPredictions = 0;
-        long correctPredictions = 0;
-        long totalPoints = 0;
-        long correctSixes = 0;
-        long correctWickets = 0;
-
-        Set<String> participatedMatches = new HashSet<>();
-
-        for (Prediction prediction : predictions) {
-
-            boolean correct = "CORRECT".equals(
-                    prediction.getStatus()
-            );
-
-            boolean incorrect = "INCORRECT".equals(
-                    prediction.getStatus()
-            );
-
-            if (correct || incorrect) {
-
-                resolvedPredictions++;
-
-                totalPoints += prediction.getPoints();
-
-                participatedMatches.add(
-                        prediction.getMatchId()
+        double accuracy =
+                cumulativePredictionService.calculateAccuracy(
+                        stats
                 );
-            }
 
-            if (correct) {
-
-                correctPredictions++;
-
-                if ("SIX".equals(
-                        prediction.getPredictedOutcome()
-                )) {
-
-                    correctSixes++;
-                }
-
-                if ("WICKET".equals(
-                        prediction.getPredictedOutcome()
-                )) {
-
-                    correctWickets++;
-                }
-            }
-        }
-
-        double accuracy = resolvedPredictions == 0
-                ? 0.0
-                : correctPredictions * 100.0
-                / resolvedPredictions;
-
-        int longestStreak =
-                calculateLongestStreak(predictions);
-
-        // ======================================
-        // CHECK ACHIEVEMENT CONDITIONS
-        // ======================================
+        // Check all available badges
 
         for (Badge badge :
                 badgeRepository
                         .findAllByOrderByDisplayOrderAsc()) {
+
+            // Preserve previously unlocked badges
 
             if (userBadgeRepository
                     .existsByUser_IdAndBadge_Id(
@@ -165,34 +96,34 @@ public class BadgeEvaluationService {
 
                 case "FIRST_BLOOD",
                      "SHARP_SHOOTER" ->
-                        correctPredictions >= threshold;
+                        stats.getCorrectPredictions() >= threshold;
 
                 case "ON_FIRE" ->
-                        longestStreak >= threshold;
+                        stats.getLongestStreak() >= threshold;
 
                 case "PREDICTION_KING" ->
-                        totalPoints >= threshold;
+                        stats.getTotalPoints() >= threshold;
 
                 case "QUICK_THINKER" ->
-                        totalPredictions >= threshold;
+                        stats.getTotalPredictions() >= threshold;
 
                 case "CRICKET_EXPERT" ->
-                        resolvedPredictions >= 20
+                        stats.getResolvedPredictions() >= 20
                                 && accuracy >= threshold;
 
                 case "SIX_MASTER" ->
-                        correctSixes >= threshold;
+                        stats.getCorrectSixes() >= threshold;
 
                 case "WICKET_HUNTER" ->
-                        correctWickets >= threshold;
+                        stats.getCorrectWickets() >= threshold;
 
                 case "SERIES_CHAMPION" ->
-                        hasCompletedSeries(
-                                participatedMatches
-                        );
+                        stats.isCompletedSeriesParticipation();
 
                 default -> false;
             };
+
+            // Unlock newly earned achievement
 
             if (eligible) {
 
@@ -215,75 +146,5 @@ public class BadgeEvaluationService {
         }
 
         return unlockedBadges;
-    }
-
-    // ==========================================
-    // CALCULATE LONGEST CORRECT PREDICTION STREAK
-    // ==========================================
-
-    private int calculateLongestStreak(
-            List<Prediction> predictions
-    ) {
-
-        List<Prediction> chronologicalPredictions =
-                new ArrayList<>(predictions);
-
-        chronologicalPredictions.sort(
-                Comparator
-                        .comparing(Prediction::getCreatedAt)
-                        .thenComparing(Prediction::getId)
-        );
-
-        int currentStreak = 0;
-        int longestStreak = 0;
-
-        for (Prediction prediction :
-                chronologicalPredictions) {
-
-            if ("CORRECT".equals(
-                    prediction.getStatus()
-            )) {
-
-                currentStreak++;
-
-                longestStreak = Math.max(
-                        longestStreak,
-                        currentStreak
-                );
-
-            } else if ("INCORRECT".equals(
-                    prediction.getStatus()
-            )) {
-
-                currentStreak = 0;
-            }
-        }
-
-        return longestStreak;
-    }
-
-    // ==========================================
-    // CHECK COMPLETED SERIES PARTICIPATION
-    // ==========================================
-
-    private boolean hasCompletedSeries(
-            Set<String> participatedMatches
-    ) {
-
-        for (Match match :
-                matchRepository.findAllById(
-                        participatedMatches
-                )) {
-
-            if (match.getSeries() != null
-                    && "COMPLETED".equals(
-                    match.getSeries().getStatus()
-            )) {
-
-                return true;
-            }
-        }
-
-        return false;
     }
 }

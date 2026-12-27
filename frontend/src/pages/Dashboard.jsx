@@ -1,17 +1,12 @@
 import { useState, useEffect } from "react";
 
 import useDashboardData from "../hooks/useDashboardData.js";
+import useMatchDiscovery from "../hooks/useMatchDiscovery.js";
 import useOfflineScorecard from "../hooks/useOfflineScorecard";
 
 import { getAllSavedScorecards } from "../services/offlineScorecard";
-
-import {
-    getNotificationPreferences
-} from "../services/notificationPreferences";
-
-import {
-    prepareNotificationSound
-} from "../services/notificationSound";
+import { getNotificationPreferences } from "../services/notificationPreferences";
+import { prepareNotificationSound } from "../services/notificationSound";
 
 import DashboardLayout from "../components/layout/DashboardLayout";
 import OfflineBanner from "../components/layout/OfflineBanner";
@@ -42,13 +37,91 @@ import LiveChatView from "../components/fan/LiveChatView";
 import AskKrikbuzzView from "../components/fan/AskKrikbuzzView";
 import AchievementsView from "../components/fan/AchievementsView";
 
-const VALID_MATCH_IDS = new Set([
-    "demo",
-    "demo-2",
-    "demo-3",
-    "demo-4",
-    "demo-5"
-]);
+function isValidMatchId(matchId) {
+
+    if (typeof matchId !== "string") return false;
+
+    return /^demo(?:-[2-5]|-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-[1-5])?$/.test(
+        matchId
+    );
+}
+
+function getMatchId(fixture) {
+    return fixture?.matchId || fixture?.id;
+}
+
+function getInitialMatchId() {
+
+    const params = new URLSearchParams(
+        window.location.search
+    );
+
+    const requestedMatchId = params.get("matchId");
+
+    if (isValidMatchId(requestedMatchId)) {
+        return requestedMatchId;
+    }
+
+    try {
+
+        const savedMatchId = localStorage.getItem(
+            "krikbuzz_selected_match"
+        );
+
+        return isValidMatchId(savedMatchId)
+            ? savedMatchId
+            : "demo";
+
+    } catch {
+        return "demo";
+    }
+}
+
+function buildRollingFixtures(fixtures, currentSeriesId) {
+
+    const completedByNumber = new Map();
+
+    const completedMatches = fixtures
+        .filter(match => match.status === "COMPLETED")
+        .sort((a, b) =>
+            new Date(a.completedAt || a.scheduledAt || 0) -
+            new Date(b.completedAt || b.scheduledAt || 0)
+        );
+
+    completedMatches.forEach(match => {
+
+        const key = match.matchNumber || getMatchId(match);
+
+        completedByNumber.set(key, match);
+    });
+
+    const activeFixtures = fixtures.filter(match =>
+        match.status === "LIVE" ||
+        (
+            match.status === "UPCOMING" &&
+            match.seriesId === currentSeriesId
+        )
+    );
+
+    return [
+        ...completedByNumber.values(),
+        ...activeFixtures
+    ].sort((a, b) => {
+
+        const order = {
+            LIVE: 0,
+            UPCOMING: 1,
+            COMPLETED: 2
+        };
+
+        return (
+            (order[a.status] ?? 3) -
+            (order[b.status] ?? 3) ||
+            (a.matchNumber || 0) -
+            (b.matchNumber || 0)
+        );
+    });
+}
 
 export default function Dashboard({
                                       user,
@@ -66,35 +139,26 @@ export default function Dashboard({
         () => getNotificationPreferences(user?.id)
     );
 
-    const [selectedMatchId, setSelectedMatchId] = useState(() => {
+    const [selectedMatchId, setSelectedMatchId] =
+        useState(getInitialMatchId);
+
+    const [autoFollowLive, setAutoFollowLive] = useState(() => {
 
         const params = new URLSearchParams(
             window.location.search
         );
 
-        const requestedMatchId = params.get("matchId");
-
-        if (VALID_MATCH_IDS.has(requestedMatchId)) {
-            return requestedMatchId;
-        }
-
-        try {
-            const savedMatchId = localStorage.getItem(
-                "krikbuzz_selected_match"
-            );
-
-            return VALID_MATCH_IDS.has(savedMatchId)
-                ? savedMatchId
-                : "demo";
-
-        } catch {
-            return "demo";
-        }
+        return !isValidMatchId(params.get("matchId"));
     });
+
+    // Discover current live match and series
+
+    const discovery = useMatchDiscovery();
 
     const data = useDashboardData(
         selectedMatchId,
-        token
+        token,
+        discovery.seriesId
     );
 
     const {
@@ -113,15 +177,62 @@ export default function Dashboard({
 
     const savedScorecards = getAllSavedScorecards();
 
+    // Build rolling match schedule
+
+    const fixtures = discovery.fixtures.length > 0
+        ? buildRollingFixtures(
+            discovery.fixtures,
+            discovery.seriesId
+        )
+        : data.fixtures;
+
+    // Automatically follow the current live match
+
+    useEffect(() => {
+
+        if (!offline.online) return;
+
+        if (discovery.fixtures.length === 0) return;
+
+        const selectedMatchExists = discovery.fixtures.some(
+            fixture => getMatchId(fixture) === selectedMatchId
+        );
+
+        if (!autoFollowLive && selectedMatchExists) {
+            return;
+        }
+
+        const nextMatchId =
+            discovery.liveMatchId ||
+            discovery.latestMatchId;
+
+        if (
+            isValidMatchId(nextMatchId) &&
+            nextMatchId !== selectedMatchId
+        ) {
+            setSelectedMatchId(nextMatchId);
+        }
+
+    }, [
+        discovery.fixtures,
+        discovery.liveMatchId,
+        discovery.latestMatchId,
+        selectedMatchId,
+        autoFollowLive,
+        offline.online
+    ]);
+
     // Save selected match
 
     useEffect(() => {
 
         try {
+
             localStorage.setItem(
                 "krikbuzz_selected_match",
                 selectedMatchId
             );
+
         } catch {
             // Local storage may be unavailable.
         }
@@ -147,7 +258,7 @@ export default function Dashboard({
 
     }, []);
 
-    // Apply saved notification preferences
+    // Apply notification preferences
 
     useEffect(() => {
 
@@ -158,14 +269,13 @@ export default function Dashboard({
         updateNotificationPreferences
     ]);
 
-    // Prepare notification sounds after user interaction
+    // Prepare notification sounds
 
     useEffect(() => {
 
         if (!preferences.soundEnabled) return;
 
         function unlockAudio() {
-
             prepareNotificationSound();
         }
 
@@ -215,6 +325,19 @@ export default function Dashboard({
             return;
         }
 
+        if (page === "live") {
+
+            setAutoFollowLive(true);
+
+            const liveMatchId =
+                discovery.liveMatchId ||
+                discovery.latestMatchId;
+
+            if (isValidMatchId(liveMatchId)) {
+                setSelectedMatchId(liveMatchId);
+            }
+        }
+
         setActivePage(page);
 
         window.scrollTo({
@@ -223,19 +346,33 @@ export default function Dashboard({
         });
     }
 
+    // Manual match selection
+
     function selectMatch(matchId) {
 
-        if (!VALID_MATCH_IDS.has(matchId)) return;
+        if (!isValidMatchId(matchId)) return;
+
+        setAutoFollowLive(
+            matchId === discovery.liveMatchId
+        );
 
         setSelectedMatchId(matchId);
 
-        navigate(
+        setActivePage(
             offlineMode ? "scorecard" : "live"
         );
+
+        window.scrollTo({
+            top: 0,
+            behavior: "auto"
+        });
     }
 
     function viewScorecard(matchId) {
 
+        if (!isValidMatchId(matchId)) return;
+
+        setAutoFollowLive(false);
         setSelectedMatchId(matchId);
 
         navigate("scorecard");
@@ -256,7 +393,6 @@ export default function Dashboard({
     }
 
     function closeNotificationSettings() {
-
         setNotificationSettingsOpen(false);
     }
 
@@ -305,6 +441,9 @@ export default function Dashboard({
                                         }`
                                     }
                                     onClick={() => {
+
+                                        setAutoFollowLive(false);
+
                                         setSelectedMatchId(
                                             snapshot.matchId
                                         );
@@ -470,7 +609,7 @@ export default function Dashboard({
 
                 return (
                     <ScheduleView
-                        fixtures={data.fixtures}
+                        fixtures={fixtures}
                         selectedMatchId={selectedMatchId}
                         loading={data.loading}
                         error={data.error}
@@ -598,7 +737,7 @@ export default function Dashboard({
             user={user}
             connected={!offlineMode && data.connected}
             activePage={currentPage}
-            fixtures={offlineMode ? [] : data.fixtures}
+            fixtures={offlineMode ? [] : fixtures}
             selectedMatchId={selectedMatchId}
             onSelectMatch={selectMatch}
             onNavigate={navigate}

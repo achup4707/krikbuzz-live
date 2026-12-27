@@ -1,7 +1,8 @@
-
 package com.krikbuzz.backend.service;
 
 import com.krikbuzz.backend.dto.MatchUpdate;
+import com.krikbuzz.backend.entity.Match;
+import com.krikbuzz.backend.repository.MatchRepository;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,16 +19,17 @@ import java.util.Map;
 public class SeriesBroadcastService {
 
     private static final Logger logger =
-            LoggerFactory.getLogger(
-                    SeriesBroadcastService.class
-            );
+            LoggerFactory.getLogger(SeriesBroadcastService.class);
 
     private final SimpMessagingTemplate messagingTemplate;
+    private final MatchRepository matchRepository;
 
     public SeriesBroadcastService(
-            SimpMessagingTemplate messagingTemplate) {
+            SimpMessagingTemplate messagingTemplate,
+            MatchRepository matchRepository) {
 
         this.messagingTemplate = messagingTemplate;
+        this.matchRepository = matchRepository;
     }
 
     @TransactionalEventListener(
@@ -42,9 +44,21 @@ public class SeriesBroadcastService {
 
         try {
 
+            // Retrieve the series associated with this match
+            Match match = matchRepository
+                    .findById(update.matchId())
+                    .orElse(null);
+
+            if (match == null || match.getSeries() == null) {
+                return;
+            }
+
+            String seriesId = match.getSeries().getId();
+
             Map<String, Object> payload = new HashMap<>();
 
             payload.put("matchId", update.matchId());
+            payload.put("seriesId", seriesId);
 
             payload.put(
                     "eventType",
@@ -61,13 +75,15 @@ public class SeriesBroadcastService {
             payload.put("winningMargin", update.winningMargin());
             payload.put("timestamp", update.timestamp());
 
+            // Broadcast to the correct series dynamically
             messagingTemplate.convertAndSend(
-                    "/topic/series/ind-aus-t20-2026",
+                    "/topic/series/" + seriesId,
                     (Object) payload
             );
 
             logger.info(
-                    "Series update broadcast for match {}",
+                    "Series {} update broadcast for match {}",
+                    seriesId,
                     update.matchId()
             );
 
